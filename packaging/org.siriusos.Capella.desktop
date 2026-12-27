@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Capella
+GenericName=Terminal
+Comment=Native terminal emulator for Sirius OS
+Exec=capella
+Icon=org.siriusos.Capella
+Terminal=false
+StartupNotify=true
+StartupWMClass=org.siriusos.Capella
+Categories=System;TerminalEmulator;GTK;
+Keywords=terminal;shell;console;command;prompt;

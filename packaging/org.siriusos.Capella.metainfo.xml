@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.siriusos.Capella</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Capella</name>
+  <summary>Native terminal emulator for Sirius OS</summary>
+  <developer id="org.siriusos">
+    <name>Sirius OS</name>
+  </developer>
+  <description>
+    <p>Capella is the native terminal emulator for Sirius OS. It is a Rust GTK4 and libadwaita application using VTE for real shell sessions, with GNOME-style tabs, native menus and dialogs, persistent terminal preferences, and keyboard shortcuts.</p>
+  </description>
+  <launchable type="desktop-id">org.siriusos.Capella.desktop</launchable>
+  <provides>
+    <binary>capella</binary>
+  </provides>
+  <categories>
+    <category>System</category>
+    <category>TerminalEmulator</category>
+  </categories>
+  <url type="homepage">https://github.com/jonathonp3/sirius-os-terminal</url>
+  <releases>
+    <release version="0.1.0" date="2026-12-27">
+      <description><p>Initial release: native VTE terminal with GNOME tabs, shell sessions, copy/paste actions, persistent font and bell preferences, and a native About window.</p></description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>
