@@ -136,7 +136,7 @@ The RPM package is named `sirius-os-terminal`; the executable remains
 `capella`. The COPR workflow builds an SRPM from this repository and submits it
 to the `jonathonp3/sirius-os` COPR project.
 
-Once the COPR build has been published, enable the repository and install with:
+Enable the COPR repository and install with:
 
 ```bash
 sudo dnf copr enable jonathonp3/sirius-os
