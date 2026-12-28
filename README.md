@@ -8,15 +8,13 @@ Capella is the brightest star in Auriga. The name keeps the terminal in the
 same astronomical family while staying distinct from the existing Orion app
 names.
 
-**Download:** [Capella 0.1.0 AppImage](https://github.com/jonathonp3/sirius-os-terminal/releases/download/latest/Capella-0.1.0.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-terminal/releases/tag/latest)
-
 ## Screenshot
 
 ![Capella main window](screenshots/capella.png)
 
 ## Status
 
-The initial release provides:
+Capella provides:
 
 - A native GTK4/libadwaita window
 - GNOME-style tabs with independent real shell sessions
@@ -24,9 +22,11 @@ The initial release provides:
 - New Tab and Close Tab actions with tab-bar close controls
 - Copy, Paste, Select All, Reset, and Clear Scrollback actions
 - A native main menu with keyboard shortcuts
-- Persistent Preferences for font size, cursor blinking, and the audible bell
+- Persistent Preferences for font size, cursor blinking, audible bell, and color theme
+- 14 selectable terminal color themes plus `System` (the default)
 - A native About window
-- AppImage packaging and a GitHub release workflow through Gearlever
+- Command execution after `--` for `xdg-terminal-exec` integration
+- COPR RPM packaging with vendored Cargo dependencies
 
 ## Keyboard shortcuts
 
@@ -43,19 +43,63 @@ The initial release provides:
 Terminal input stays inside VTE; the application shortcuts use the
 Ctrl+Shift combinations above so they do not clash with shell control keys.
 
+## Terminal color themes
+
+Preferences offers these themes, in alphabetical order after `System`:
+
+- Cai
+- Catppuccin Frappe
+- Catppuccin Macchiato
+- Catppuccin Mocha
+- Cobalt 2
+- Cobalt Neon
+- Dark Pastel
+- Elio
+- Grass
+- Horizon
+- IBM 5153 CGA
+- Morada
+- RXVT
+- Xterm
+
+`System` is the default and leaves VTE's own foreground, background, and
+palette in place, preserving Capella's original look. Choosing any other theme
+applies its 16 ANSI colors plus foreground and background immediately to every
+open tab and persists the choice. The palette data is embedded in
+`src/themes.rs`; there is no runtime YAML dependency. The exact source
+palettes, including the RXVT derivation, are recorded in
+[docs/theme-sources.md](docs/theme-sources.md).
+
+## Command line
+
+With no arguments, Capella opens `$SHELL` in the first tab. To run a specific
+command instead, put it after `--`:
+
+```bash
+capella -- htop
+capella -- bash -lc 'echo hello; exec "$SHELL"'
+```
+
+Everything after `--` is passed to VTE as the command and its arguments,
+unchanged. `-e` is accepted as a legacy alias for `--`. A bare command
+(`capella htop`) also works. `capella --version` prints the version and
+`capella --help` prints usage. Unknown options before the command are rejected
+with exit status 2 and a usage message.
+
+The desktop entry declares `X-TerminalArgExec=--` (and the legacy
+`X-ExecArg=--`), so `xdg-terminal-exec` invokes Capella with the requested
+command after `--`. When a command exits, its tab closes; this also closes the
+window when it was the last tab. Command invocations use a separate application
+instance, so a command still runs when another Capella window is already open;
+it opens in the first tab of a new window.
+
 ## Requirements
 
 - GTK4 4.14 or newer with libadwaita 1.4 or newer
-- The host `libvte-2.91-gtk4` runtime (VTE 0.65 or newer)
+- VTE 0.65 or newer (`libvte-2.91-gtk4`)
 
-The AppImage uses the host GTK4, libadwaita, and VTE libraries. It does not
-bundle a separate VTE build because the terminal library follows the host
-graphics and text stack. Fedora Silverblue provides the VTE runtime; verify it
-with:
-
-```bash
-ldconfig -p | grep libvte-2.91-gtk4
-```
+The RPM carries the runtime library dependency; Fedora and Sirius OS provide
+the GTK4, libadwaita, and VTE stacks.
 
 ## Build
 
@@ -88,30 +132,45 @@ cargo build --locked
 
 ## Install
 
-Gearlever is the supported way to install and update Capella. See
-[docs/gearlever-releases.md](docs/gearlever-releases.md) for the release
-contract and update procedure.
+The RPM package is named `sirius-os-terminal`; the executable remains
+`capella`. The COPR workflow builds an SRPM from this repository and submits it
+to the `jonathonp3/sirius-os` COPR project.
 
-For manual testing, download the latest AppImage from:
-
-https://github.com/jonathonp3/sirius-os-terminal/releases/tag/latest
-
-Verify the checksum, make it executable, and run it:
+Once the COPR build has been published, enable the repository and install with:
 
 ```bash
-sha256sum -c Capella-0.1.0.AppImage.sha256
-chmod +x Capella-0.1.0.AppImage
-./Capella-0.1.0.AppImage
+sudo dnf copr enable jonathonp3/sirius-os
+sudo dnf install sirius-os-terminal
 ```
 
-The AppImage does not replace Gearlever's managed copy; install and update
-through Gearlever for normal use.
+On immutable Sirius OS images, layer the package instead:
+
+```bash
+sudo rpm-ostree install sirius-os-terminal
+```
+
+### Build the source RPM
+
+`packaging/sirius-os-terminal.spec` is the canonical spec and
+`scripts/build-srpm.sh` builds an offline-buildable SRPM with a vendored Cargo
+tree:
+
+```bash
+sudo dnf install rpm-build rpmdevtools cargo
+./scripts/build-srpm.sh
+```
+
+The SRPM is written to `dist/`. The script reads the version from
+`Cargo.toml`, so bump `Cargo.toml`, `Cargo.lock`, and the AppStream metadata
+together.
 
 ## Preferences
 
 Preferences are stored in `$XDG_CONFIG_HOME/sirius-os/capella.json`, or
 `~/.config/sirius-os/capella.json` when `XDG_CONFIG_HOME` is unset. Changes
-apply immediately to every open terminal tab.
+apply immediately to every open terminal tab. Older configuration files without
+a `theme` key load with `System`; an unknown theme name also falls back to
+`System`.
 
 ## Tests
 
@@ -120,13 +179,16 @@ cargo test --locked
 ```
 
 The test suite covers settings defaults, invalid config handling, font-size
-clamping, and settings round-trips. Terminal, tab, menu, and preferences
-behavior is smoke-tested against a real VTE shell.
+clamping, settings round-trips, theme-name coverage, embedded palette parsing,
+known palette values, theme fallback behavior, and command-line parsing.
+Terminal, tab, menu, and Preferences behavior require a graphical session and
+are not covered by these headless unit tests.
 
 ## Project status
 
-Version **0.1.0** is the initial packaged release. GitHub Actions builds and
-publishes its AppImage.
+Version **0.2.0** adds selectable terminal color themes and COPR RPM packaging.
+GitHub Actions runs the test workflow and builds/submits the source RPM through
+the COPR workflow.
 
 App ID: `org.siriusos.Capella`  
 Desktop name: **Capella**  

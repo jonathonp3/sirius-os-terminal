@@ -1,4 +1,6 @@
+mod cli;
 mod settings;
+mod themes;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,6 +20,7 @@ const APP_NAME: &str = "Capella";
 
 thread_local! {
     static CURRENT_APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+    static INITIAL_COMMAND: RefCell<Option<cli::Command>> = const { RefCell::new(None) };
 }
 
 struct App {
@@ -28,14 +31,50 @@ struct App {
 }
 
 fn main() -> gtk::glib::ExitCode {
-    if std::env::args().any(|argument| argument == "--version") {
-        println!("capella {}", env!("CARGO_PKG_VERSION"));
-        return gtk::glib::ExitCode::SUCCESS;
+    let action = match cli::parse(std::env::args().skip(1)) {
+        Ok(action) => action,
+        Err(message) => {
+            eprintln!("capella: {message}");
+            eprintln!("{}", cli::USAGE);
+            return gtk::glib::ExitCode::new(2);
+        }
+    };
+    match action {
+        cli::Action::Version => {
+            println!("capella {}", env!("CARGO_PKG_VERSION"));
+            return gtk::glib::ExitCode::SUCCESS;
+        }
+        cli::Action::Help => {
+            println!("{}", cli::USAGE);
+            return gtk::glib::ExitCode::SUCCESS;
+        }
+        cli::Action::Launch(launch) => {
+            let command = match launch {
+                cli::Launch::Shell => None,
+                cli::Launch::Command(command) => Some(command),
+            };
+            INITIAL_COMMAND.with(|slot| *slot.borrow_mut() = command);
+        }
     }
 
-    let application = adw::Application::builder().application_id(APP_ID).build();
+    // A command launch must still run when another Capella instance is open.
+    // Giving it a separate application instance lets it create its own window
+    // and execute the command in that window's first tab instead of being
+    // swallowed by single-instance activation.
+    let flags = if INITIAL_COMMAND.with(|slot| slot.borrow().is_some()) {
+        gio::ApplicationFlags::NON_UNIQUE
+    } else {
+        gio::ApplicationFlags::empty()
+    };
+    let application = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(flags)
+        .build();
     application.connect_activate(activate);
-    application.run()
+    let program = std::env::args_os()
+        .next()
+        .unwrap_or_else(|| "capella".into());
+    application.run_with_args_os(&[program])
 }
 
 fn activate(application: &adw::Application) {
@@ -125,11 +164,12 @@ impl App {
         let weak = Rc::downgrade(&app);
         new_tab_button.connect_clicked(move |_| {
             if let Some(app) = weak.upgrade() {
-                app.new_tab();
+                app.new_tab(None);
             }
         });
 
-        app.new_tab();
+        let initial_command = INITIAL_COMMAND.with(|slot| slot.borrow_mut().take());
+        app.new_tab(initial_command.as_ref());
         app.window.present();
         app
     }
@@ -143,7 +183,7 @@ impl App {
             &["<Control><Shift>t"],
             move || {
                 if let Some(app) = weak.upgrade() {
-                    app.new_tab();
+                    app.new_tab(None);
                 }
             },
         );
@@ -286,7 +326,7 @@ impl App {
         });
     }
 
-    fn new_tab(self: &Rc<Self>) {
+    fn new_tab(self: &Rc<Self>, command: Option<&cli::Command>) {
         let terminal = vte::Terminal::new();
         terminal.set_hexpand(true);
         terminal.set_vexpand(true);
@@ -331,6 +371,15 @@ impl App {
             .ok()
             .filter(|shell| !shell.trim().is_empty())
             .unwrap_or_else(|| "/bin/sh".into());
+        let argv = match command {
+            Some(command) => command.argv(),
+            None => vec![shell.as_str()],
+        };
+        let failure_heading = if command.is_some() {
+            "Could not start the command"
+        } else {
+            "Could not start the shell"
+        };
         let home = std::env::var("HOME")
             .ok()
             .filter(|home| !home.trim().is_empty())
@@ -339,7 +388,7 @@ impl App {
         terminal.spawn_async(
             vte::PtyFlags::DEFAULT,
             Some(&home),
-            &[shell.as_str()],
+            &argv,
             &["TERM=xterm-256color", "COLORTERM=truecolor"],
             gtk::glib::SpawnFlags::DEFAULT,
             || {},
@@ -348,7 +397,7 @@ impl App {
             move |result| {
                 if let Err(error) = result {
                     if let Some(app) = weak.upgrade() {
-                        show_error(&app.window, "Could not start the shell", &error.to_string());
+                        show_error(&app.window, failure_heading, &error.to_string());
                     }
                 }
             },
@@ -414,6 +463,20 @@ impl App {
         let terminal_group = adw::PreferencesGroup::new();
         terminal_group.set_title("Terminal");
 
+        let theme_names = themes::names().collect::<Vec<_>>();
+        let theme_model = gtk::StringList::new(&theme_names);
+        let theme_row = adw::ComboRow::new();
+        theme_row.set_title("Color theme");
+        theme_row.set_subtitle("Terminal palette; System keeps VTE's default colors");
+        theme_row.set_model(Some(&theme_model));
+        let current_theme = self.settings.borrow().theme.clone();
+        let selected_theme = theme_names
+            .iter()
+            .position(|name| *name == current_theme.as_str())
+            .unwrap_or(0);
+        theme_row.set_selected(selected_theme as u32);
+        terminal_group.add(&theme_row);
+
         let font_row = adw::SpinRow::with_range(8.0, 32.0, 1.0);
         font_row.set_title("Font size");
         font_row.set_subtitle("Terminal text size in points");
@@ -435,6 +498,25 @@ impl App {
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&page));
         window.set_content(Some(&toolbar));
+
+        let weak = Rc::downgrade(self);
+        theme_row.connect_selected_notify(move |row| {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let Some(name) = theme_names.get(row.selected() as usize).copied() else {
+                return;
+            };
+            {
+                let mut settings = app.settings.borrow_mut();
+                if settings.theme == name {
+                    return;
+                }
+                settings.theme = name.to_owned();
+            }
+            app.apply_settings();
+            app.save_settings();
+        });
 
         let weak = Rc::downgrade(self);
         font_row.connect_value_notify(move |row| {
@@ -529,6 +611,22 @@ fn apply_terminal_settings(terminal: &vte::Terminal, settings: &Settings) {
         vte::CursorBlinkMode::Off
     });
     terminal.set_audible_bell(settings.audible_bell);
+    apply_theme(terminal, &settings.theme);
+}
+
+fn apply_theme(terminal: &vte::Terminal, theme_name: &str) {
+    if let Some(theme) = themes::find(theme_name).and_then(themes::Theme::resolve) {
+        let palette = theme.palette.iter().collect::<Vec<_>>();
+        terminal.set_colors(Some(&theme.foreground), Some(&theme.background), &palette);
+        terminal.set_color_cursor_foreground(theme.cursor_foreground.as_ref());
+        terminal.set_color_cursor(theme.cursor_background.as_ref());
+    } else {
+        // `System` (and any unrecognised value) restores VTE's built-in
+        // colors, including the default foreground, background, and palette.
+        terminal.set_colors(None, None, &[]);
+        terminal.set_color_cursor_foreground(None);
+        terminal.set_color_cursor(None);
+    }
 }
 
 fn show_error(parent: &impl IsA<gtk::Window>, heading: &str, message: &str) {
