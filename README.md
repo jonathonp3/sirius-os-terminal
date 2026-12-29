@@ -18,12 +18,14 @@ Capella provides:
 
 - A native GTK4/libadwaita window
 - GNOME-style tabs with independent real shell sessions
+- Restores all open tabs, their working directories, and the selected tab on launch
 - A shell selected from `$SHELL`, opened in `$HOME`
 - New Tab and Close Tab actions with tab-bar close controls
-- Copy, Paste, Select All, Reset, and Clear Scrollback actions
-- A native main menu with keyboard shortcuts
+- Copy, Paste, Select All, Select None, Search, Reset, and Reset and Clear actions
+- A native main menu and right-click context menu with keyboard shortcuts
+- A search bar backed by VTE search (`Ctrl+Shift+F`)
 - Persistent Preferences for font size, cursor blinking, audible bell, and color theme
-- 14 selectable terminal color themes plus `System` (the default)
+- 13 selectable terminal color themes plus `System` (the default)
 - A native About window
 - Command execution after `--` for `xdg-terminal-exec` integration
 - COPR RPM packaging with vendored Cargo dependencies
@@ -37,6 +39,7 @@ Capella provides:
 | Ctrl+Shift+C | Copy selection |
 | Ctrl+Shift+V | Paste |
 | Ctrl+Shift+A | Select all |
+| Ctrl+Shift+F | Search terminal |
 | Ctrl+Comma | Open Preferences |
 | Ctrl+Shift+Q | Quit Capella |
 
@@ -55,7 +58,6 @@ Preferences offers these themes, in alphabetical order after `System`:
 - Cobalt Neon
 - Dark Pastel
 - Elio
-- Grass
 - Horizon
 - IBM 5153 CGA
 - Morada
@@ -172,6 +174,11 @@ apply immediately to every open terminal tab. Older configuration files without
 a `theme` key load with `System`; an unknown theme name also falls back to
 `System`.
 
+Each tab's working directory, the tab order, and the selected tab are saved
+when the normal window closes and restored on the next normal launch. Command
+launches after `--` keep their own single tab and do not overwrite the saved
+session.
+
 ## Tests
 
 ```bash
@@ -179,16 +186,18 @@ cargo test --locked
 ```
 
 The test suite covers settings defaults, invalid config handling, font-size
-clamping, settings round-trips, theme-name coverage, embedded palette parsing,
-known palette values, theme fallback behavior, and command-line parsing.
+clamping, settings round-trips, tab-session round-trips, theme-name coverage,
+embedded palette parsing, known palette values, theme fallback behavior, and
+command-line parsing.
 Terminal, tab, menu, and Preferences behavior require a graphical session and
 are not covered by these headless unit tests.
 
 ## Project status
 
-Version **0.2.0** adds selectable terminal color themes and COPR RPM packaging.
-GitHub Actions runs the test workflow and builds/submits the source RPM through
-the COPR workflow.
+Version **0.2.1** adds a GNOME-style terminal context menu and search, restores
+every open tab and its working directory on launch, and removes the Grass
+theme. GitHub Actions runs the test workflow and builds/submits the source RPM
+through the COPR workflow.
 
 App ID: `org.siriusos.Capella`  
 Desktop name: **Capella**  

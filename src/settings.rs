@@ -9,6 +9,11 @@ fn default_theme() -> String {
     themes::SYSTEM_THEME_NAME.to_owned()
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SavedTab {
+    pub directory: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -17,6 +22,8 @@ pub struct Settings {
     pub audible_bell: bool,
     #[serde(default = "default_theme")]
     pub theme: String,
+    pub tabs: Vec<SavedTab>,
+    pub selected_tab: usize,
 }
 
 impl Default for Settings {
@@ -26,6 +33,8 @@ impl Default for Settings {
             cursor_blink: true,
             audible_bell: true,
             theme: default_theme(),
+            tabs: Vec::new(),
+            selected_tab: 0,
         }
     }
 }
@@ -44,6 +53,9 @@ impl Settings {
         };
         settings.font_size = settings.font_size.clamp(8, 32);
         settings.theme = themes::normalize_name(&settings.theme);
+        settings.selected_tab = settings
+            .selected_tab
+            .min(settings.tabs.len().saturating_sub(1));
         settings
     }
 
@@ -104,6 +116,8 @@ mod tests {
             cursor_blink: false,
             audible_bell: false,
             theme: "Cobalt 2".to_owned(),
+            tabs: Vec::new(),
+            selected_tab: 0,
         };
         Settings::save_to(&path, &settings).unwrap();
         let loaded = Settings::load_from(&path);
@@ -125,6 +139,8 @@ mod tests {
         let loaded = Settings::load_from(&path);
         assert_eq!(loaded.font_size, 14);
         assert_eq!(loaded.theme, themes::SYSTEM_THEME_NAME);
+        assert!(loaded.tabs.is_empty());
+        assert_eq!(loaded.selected_tab, 0);
         fs::remove_file(path).unwrap();
     }
 
@@ -148,6 +164,48 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"theme\": \"Catppuccin Mocha\""));
         assert_eq!(Settings::load_from(&path).theme, "Catppuccin Mocha");
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn tabs_round_trip_with_selected_tab() {
+        let path = test_path("tabs-roundtrip");
+        let settings = Settings {
+            tabs: vec![
+                SavedTab {
+                    directory: Some("/var/home/jonathon".to_owned()),
+                },
+                SavedTab {
+                    directory: Some("/tmp".to_owned()),
+                },
+                SavedTab { directory: None },
+            ],
+            selected_tab: 1,
+            ..Settings::default()
+        };
+        Settings::save_to(&path, &settings).unwrap();
+        let loaded = Settings::load_from(&path);
+        assert_eq!(loaded.tabs, settings.tabs);
+        assert_eq!(loaded.selected_tab, 1);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn selected_tab_is_clamped_to_saved_tabs() {
+        let path = test_path("selected-clamp");
+        let settings = Settings {
+            tabs: vec![
+                SavedTab {
+                    directory: Some("/tmp".to_owned()),
+                },
+                SavedTab { directory: None },
+            ],
+            selected_tab: 99,
+            ..Settings::default()
+        };
+        Settings::save_to(&path, &settings).unwrap();
+        let loaded = Settings::load_from(&path);
+        assert_eq!(loaded.selected_tab, 1);
         fs::remove_file(path).unwrap();
     }
 }

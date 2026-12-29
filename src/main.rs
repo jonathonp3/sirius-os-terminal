@@ -3,6 +3,8 @@ mod settings;
 mod themes;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::Path;
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -13,7 +15,7 @@ use libadwaita::prelude::*;
 use vte4 as vte;
 use vte4::prelude::*;
 
-use crate::settings::Settings;
+use crate::settings::{SavedTab, Settings};
 
 const APP_ID: &str = "org.siriusos.Capella";
 const APP_NAME: &str = "Capella";
@@ -26,8 +28,13 @@ thread_local! {
 struct App {
     window: adw::ApplicationWindow,
     tab_view: adw::TabView,
+    search_bar: gtk::SearchBar,
+    search_entry: gtk::SearchEntry,
+    context_menu: gtk::PopoverMenu,
     settings: RefCell<Settings>,
     preferences_window: RefCell<Option<adw::Window>>,
+    terminal_pids: RefCell<HashMap<usize, i32>>,
+    save_tabs: bool,
 }
 
 fn main() -> gtk::glib::ExitCode {
@@ -100,8 +107,38 @@ fn add_window_action(
     application.set_accels_for_action(&format!("win.{name}"), accels);
 }
 
+fn append_edit_sections(menu: &gio::Menu) {
+    let clipboard = gio::Menu::new();
+    clipboard.append(Some("Copy"), Some("win.copy"));
+    clipboard.append(Some("Paste"), Some("win.paste"));
+    menu.append_section(None, &clipboard);
+
+    let selection = gio::Menu::new();
+    selection.append(Some("Select All"), Some("win.select-all"));
+    selection.append(Some("Select None"), Some("win.select-none"));
+    menu.append_section(None, &selection);
+
+    let search = gio::Menu::new();
+    search.append(Some("Search"), Some("win.search"));
+    menu.append_section(None, &search);
+
+    let reset = gio::Menu::new();
+    reset.append(Some("Reset"), Some("win.reset"));
+    reset.append(Some("Reset and Clear"), Some("win.reset-and-clear"));
+    menu.append_section(None, &reset);
+}
+
+fn terminal_context_menu() -> gio::Menu {
+    let menu = gio::Menu::new();
+    append_edit_sections(&menu);
+    menu
+}
+
 impl App {
     fn new(application: &adw::Application) -> Rc<Self> {
+        let initial_command = INITIAL_COMMAND.with(|slot| slot.borrow_mut().take());
+        let save_tabs = initial_command.is_none();
+
         let window = adw::ApplicationWindow::builder()
             .application(application)
             .title(APP_NAME)
@@ -120,13 +157,7 @@ impl App {
         let menu = gio::Menu::new();
         menu.append(Some("New Tab"), Some("win.new-tab"));
         menu.append(Some("Close Tab"), Some("win.close-tab"));
-        let edit = gio::Menu::new();
-        edit.append(Some("Copy"), Some("win.copy"));
-        edit.append(Some("Paste"), Some("win.paste"));
-        edit.append(Some("Select All"), Some("win.select-all"));
-        edit.append(Some("Reset"), Some("win.reset"));
-        edit.append(Some("Clear Scrollback"), Some("win.clear-scrollback"));
-        menu.append_section(None, &edit);
+        append_edit_sections(&menu);
         let app_section = gio::Menu::new();
         app_section.append(Some("Preferences…"), Some("win.preferences"));
         app_section.append(Some("About Capella"), Some("win.about"));
@@ -145,17 +176,48 @@ impl App {
         tab_bar.set_view(Some(&tab_view));
         tab_bar.set_autohide(false);
 
+        let search_entry = gtk::SearchEntry::new();
+        search_entry.set_placeholder_text(Some("Search"));
+        search_entry.set_width_chars(28);
+        let search_previous = gtk::Button::from_icon_name("go-up-symbolic");
+        search_previous.set_tooltip_text(Some("Previous match"));
+        let search_next = gtk::Button::from_icon_name("go-down-symbolic");
+        search_next.set_tooltip_text(Some("Next match"));
+        let search_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        search_box.append(&search_entry);
+        search_box.append(&search_previous);
+        search_box.append(&search_next);
+        let search_bar = gtk::SearchBar::new();
+        search_bar.set_child(Some(&search_box));
+        search_bar.set_show_close_button(true);
+        search_bar.set_key_capture_widget(Some(&window));
+        search_bar.set_hexpand(true);
+
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&search_bar);
+        content.append(&tab_view);
+
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.add_top_bar(&tab_bar);
-        toolbar.set_content(Some(&tab_view));
+        toolbar.set_content(Some(&content));
         window.set_content(Some(&toolbar));
+
+        let context_model = terminal_context_menu();
+        let context_menu = gtk::PopoverMenu::from_model(Some(&context_model));
+        context_menu.set_has_arrow(false);
+        context_menu.set_parent(&window);
 
         let app = Rc::new(Self {
             window,
             tab_view,
+            search_bar,
+            search_entry,
+            context_menu,
             settings: RefCell::new(Settings::load()),
             preferences_window: RefCell::new(None),
+            terminal_pids: RefCell::new(HashMap::new()),
+            save_tabs,
         });
 
         app.install_actions(application);
@@ -164,12 +226,46 @@ impl App {
         let weak = Rc::downgrade(&app);
         new_tab_button.connect_clicked(move |_| {
             if let Some(app) = weak.upgrade() {
-                app.new_tab(None);
+                app.new_tab(None, None);
             }
         });
 
-        let initial_command = INITIAL_COMMAND.with(|slot| slot.borrow_mut().take());
-        app.new_tab(initial_command.as_ref());
+        let weak = Rc::downgrade(&app);
+        search_previous.connect_clicked(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.find_match(false);
+            }
+        });
+        let weak = Rc::downgrade(&app);
+        search_next.connect_clicked(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.find_match(true);
+            }
+        });
+
+        if let Some(command) = initial_command.as_ref() {
+            app.new_tab(Some(command), None);
+        } else {
+            let (saved_tabs, selected_tab) = {
+                let settings = app.settings.borrow();
+                (settings.tabs.clone(), settings.selected_tab)
+            };
+            if saved_tabs.is_empty() {
+                app.new_tab(None, None);
+            } else {
+                for tab in &saved_tabs {
+                    app.new_tab(None, tab.directory.as_deref());
+                }
+                let pages = app.tab_view.pages();
+                let index = selected_tab.min(saved_tabs.len().saturating_sub(1));
+                if let Some(page) = pages
+                    .item(index as u32)
+                    .and_then(|item| item.downcast::<adw::TabPage>().ok())
+                {
+                    app.tab_view.set_selected_page(&page);
+                }
+            }
+        }
         app.window.present();
         app
     }
@@ -183,7 +279,7 @@ impl App {
             &["<Control><Shift>t"],
             move || {
                 if let Some(app) = weak.upgrade() {
-                    app.new_tab(None);
+                    app.new_tab(None, None);
                 }
             },
         );
@@ -247,10 +343,10 @@ impl App {
         );
 
         let weak = Rc::downgrade(self);
-        add_window_action(application, &self.window, "reset", &[], move || {
+        add_window_action(application, &self.window, "select-none", &[], move || {
             if let Some(app) = weak.upgrade() {
                 if let Some(terminal) = app.current_terminal() {
-                    terminal.reset(true, true);
+                    terminal.unselect_all();
                 }
             }
         });
@@ -259,12 +355,34 @@ impl App {
         add_window_action(
             application,
             &self.window,
-            "clear-scrollback",
+            "search",
+            &["<Control><Shift>f"],
+            move || {
+                if let Some(app) = weak.upgrade() {
+                    app.open_search();
+                }
+            },
+        );
+
+        let weak = Rc::downgrade(self);
+        add_window_action(application, &self.window, "reset", &[], move || {
+            if let Some(app) = weak.upgrade() {
+                if let Some(terminal) = app.current_terminal() {
+                    terminal.reset(false, false);
+                }
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+        add_window_action(
+            application,
+            &self.window,
+            "reset-and-clear",
             &[],
             move || {
                 if let Some(app) = weak.upgrade() {
                     if let Some(terminal) = app.current_terminal() {
-                        terminal.reset(false, true);
+                        terminal.reset(true, true);
                     }
                 }
             },
@@ -317,16 +435,62 @@ impl App {
             gtk::glib::Propagation::Stop
         });
 
+        let weak = Rc::downgrade(self);
         self.tab_view.connect_selected_page_notify(move |view| {
             if let Some(page) = view.selected_page() {
                 if let Ok(terminal) = page.child().downcast::<vte::Terminal>() {
-                    terminal.grab_focus();
+                    if let Some(app) = weak.upgrade() {
+                        app.apply_search();
+                        if !app.search_bar.is_search_mode() {
+                            terminal.grab_focus();
+                        }
+                    } else {
+                        terminal.grab_focus();
+                    }
                 }
             }
         });
+
+        let weak = Rc::downgrade(self);
+        self.search_entry.connect_search_changed(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.apply_search();
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+        self.search_entry.connect_activate(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.find_match(true);
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+        self.search_entry.connect_stop_search(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.search_bar.set_search_mode(false);
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+        self.search_bar
+            .connect_search_mode_enabled_notify(move |_| {
+                if let Some(app) = weak.upgrade() {
+                    app.apply_search();
+                }
+            });
+
+        let weak = Rc::downgrade(self);
+        self.window.connect_close_request(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.save_session();
+                app.context_menu.unparent();
+            }
+            gtk::glib::Propagation::Proceed
+        });
     }
 
-    fn new_tab(self: &Rc<Self>, command: Option<&cli::Command>) {
+    fn new_tab(self: &Rc<Self>, command: Option<&cli::Command>, working_directory: Option<&str>) {
         let terminal = vte::Terminal::new();
         terminal.set_hexpand(true);
         terminal.set_vexpand(true);
@@ -334,6 +498,28 @@ impl App {
         terminal.set_allow_hyperlink(true);
         apply_terminal_settings(&terminal, &self.settings.borrow());
 
+        let weak = Rc::downgrade(self);
+        let terminal_for_context = terminal.downgrade();
+        let context_gesture = gtk::GestureClick::new();
+        context_gesture.set_button(gtk::gdk::BUTTON_SECONDARY);
+        context_gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
+        context_gesture.connect_pressed(move |_, _, x, y| {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let Some(terminal) = terminal_for_context.upgrade() else {
+                return;
+            };
+            let Some(point) =
+                terminal.compute_point(&app.window, &gtk::graphene::Point::new(x as f32, y as f32))
+            else {
+                return;
+            };
+            app.show_context_menu(point.x().round() as i32, point.y().round() as i32);
+        });
+        terminal.add_controller(context_gesture);
+
+        let terminal_key = terminal.as_ptr() as usize;
         let page = self.tab_view.append(&terminal);
         page.set_title("Terminal");
         page.set_icon(Some(&gio::ThemedIcon::new("utilities-terminal-symbolic")));
@@ -384,18 +570,27 @@ impl App {
             .ok()
             .filter(|home| !home.trim().is_empty())
             .unwrap_or_else(|| "/".into());
+        let working_directory = working_directory
+            .filter(|directory| !directory.is_empty() && Path::new(directory).is_dir())
+            .unwrap_or(home.as_str())
+            .to_owned();
         let weak = Rc::downgrade(self);
         terminal.spawn_async(
             vte::PtyFlags::DEFAULT,
-            Some(&home),
+            Some(&working_directory),
             &argv,
             &["TERM=xterm-256color", "COLORTERM=truecolor"],
             gtk::glib::SpawnFlags::DEFAULT,
             || {},
             -1,
             None::<&gio::Cancellable>,
-            move |result| {
-                if let Err(error) = result {
+            move |result| match result {
+                Ok(pid) => {
+                    if let Some(app) = weak.upgrade() {
+                        app.terminal_pids.borrow_mut().insert(terminal_key, pid.0);
+                    }
+                }
+                Err(error) => {
                     if let Some(app) = weak.upgrade() {
                         show_error(&app.window, failure_heading, &error.to_string());
                     }
@@ -408,6 +603,62 @@ impl App {
         self.tab_view
             .selected_page()
             .and_then(|page| page.child().downcast::<vte::Terminal>().ok())
+    }
+
+    fn open_search(&self) {
+        self.search_bar.set_search_mode(true);
+        self.search_entry.grab_focus();
+        self.search_entry.select_region(0, -1);
+        self.apply_search();
+    }
+
+    fn show_context_menu(&self, x: i32, y: i32) {
+        self.context_menu
+            .set_pointing_to(Some(&gtk::gdk::Rectangle::new(x, y, 1, 1)));
+        self.context_menu.popup();
+    }
+
+    fn apply_search(&self) {
+        let regex = if self.search_bar.is_search_mode() {
+            let text = self.search_entry.text();
+            if text.is_empty() {
+                None
+            } else {
+                let escaped = gtk::glib::Regex::escape_string(text.as_str());
+                vte::Regex::for_search(escaped.as_str(), 0).ok()
+            }
+        } else {
+            None
+        };
+
+        let pages = self.tab_view.pages();
+        for index in 0..pages.n_items() {
+            let Some(page) = pages
+                .item(index)
+                .and_then(|item| item.downcast::<adw::TabPage>().ok())
+            else {
+                continue;
+            };
+            if let Ok(terminal) = page.child().downcast::<vte::Terminal>() {
+                terminal.search_set_wrap_around(true);
+                terminal.search_set_regex(regex.as_ref(), 0);
+            }
+        }
+        if regex.is_some() {
+            if let Some(terminal) = self.current_terminal() {
+                terminal.search_find_next();
+            }
+        }
+    }
+
+    fn find_match(&self, forward: bool) {
+        if let Some(terminal) = self.current_terminal() {
+            if forward {
+                terminal.search_find_next();
+            } else {
+                terminal.search_find_previous();
+            }
+        }
     }
 
     fn close_current_tab(&self) {
@@ -441,6 +692,43 @@ impl App {
         if let Err(error) = self.settings.borrow().save() {
             eprintln!("could not save Capella settings: {error}");
         }
+    }
+
+    fn save_session(&self) {
+        if !self.save_tabs {
+            return;
+        }
+        let pages = self.tab_view.pages();
+        let pids = self.terminal_pids.borrow();
+        let mut tabs = Vec::new();
+        for index in 0..pages.n_items() {
+            let Some(page) = pages
+                .item(index)
+                .and_then(|item| item.downcast::<adw::TabPage>().ok())
+            else {
+                continue;
+            };
+            let Ok(terminal) = page.child().downcast::<vte::Terminal>() else {
+                continue;
+            };
+            let pid = pids.get(&(terminal.as_ptr() as usize)).copied();
+            tabs.push(SavedTab {
+                directory: terminal_directory(&terminal, pid),
+            });
+        }
+        let selected = self
+            .tab_view
+            .selected_page()
+            .map(|page| self.tab_view.page_position(&page))
+            .unwrap_or(0)
+            .max(0) as usize;
+        let selected_tab = selected.min(tabs.len().saturating_sub(1));
+        {
+            let mut settings = self.settings.borrow_mut();
+            settings.tabs = tabs;
+            settings.selected_tab = selected_tab;
+        }
+        self.save_settings();
     }
 
     fn open_preferences(self: &Rc<Self>) {
@@ -612,6 +900,23 @@ fn apply_terminal_settings(terminal: &vte::Terminal, settings: &Settings) {
     });
     terminal.set_audible_bell(settings.audible_bell);
     apply_theme(terminal, &settings.theme);
+}
+
+fn terminal_directory(terminal: &vte::Terminal, pid: Option<i32>) -> Option<String> {
+    if let Some(uri) = terminal.current_directory_uri() {
+        if let Some(path) = gio::File::for_uri(&uri).path() {
+            if path.is_dir() {
+                return Some(path.to_string_lossy().into_owned());
+            }
+        }
+    }
+    let pid = pid?;
+    let path = std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?;
+    if path.is_dir() {
+        Some(path.to_string_lossy().into_owned())
+    } else {
+        None
+    }
 }
 
 fn apply_theme(terminal: &vte::Terminal, theme_name: &str) {

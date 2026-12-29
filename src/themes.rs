@@ -65,7 +65,7 @@ impl Theme {
 }
 
 /// All named themes in display order (alphabetical, excluding `System`).
-pub const THEMES: [Theme; 14] = [
+pub const THEMES: [Theme; 13] = [
     // Gogh: themes/Cai.yml
     Theme {
         name: "Cai",
@@ -162,18 +162,6 @@ pub const THEMES: [Theme; 14] = [
             "#5D5D5D", "#FF361E", "#7BC91F", "#FFD00A", "#0071FF", "#FF1D62", "#4BB8FD", "#A020F0",
         ],
     },
-    // Gogh: themes/Grass.yml
-    Theme {
-        name: "Grass",
-        foreground: "#FFF0A5",
-        background: "#13773D",
-        cursor_foreground: None,
-        cursor_background: Some("#8C2800"),
-        palette: [
-            "#000000", "#BB0000", "#00BB00", "#E7B000", "#0000A3", "#950062", "#00BBBB", "#BBBBBB",
-            "#555555", "#BB0000", "#00BB00", "#E7B000", "#0000BB", "#FF55FF", "#55FFFF", "#FFFFFF",
-        ],
-    },
     // Gogh: themes/Horizon.yml
     Theme {
         name: "Horizon",
@@ -265,7 +253,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
 mod tests {
     use super::*;
 
-    const EXPECTED_THEME_NAMES: [&str; 14] = [
+    const EXPECTED_THEME_NAMES: [&str; 13] = [
         "Cai",
         "Catppuccin Frappe",
         "Catppuccin Macchiato",
@@ -274,7 +262,6 @@ mod tests {
         "Cobalt Neon",
         "Dark Pastel",
         "Elio",
-        "Grass",
         "Horizon",
         "IBM 5153 CGA",
         "Morada",

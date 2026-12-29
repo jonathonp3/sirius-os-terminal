@@ -19,7 +19,6 @@ Capella:
 | Cobalt neon | Cobalt Neon |
 | Dark pastel | Dark Pastel |
 | elio | Elio |
-| Grass | Grass |
 | Horizon | Horizon |
 | llbm | IBM 5153 CGA |
 | Morada | Morada |
@@ -28,6 +27,8 @@ Capella:
 
 `System` is an additional, default choice and is not a palette in
 `src/themes.rs`.
+
+The Grass theme was removed from Capella on 2026-12-29.
 
 ## Named themes
 
@@ -47,7 +48,6 @@ use `color_01` through `color_16`, which map to ANSI palette indices 0 through
 | Cobalt Neon | `themes/Cobalt Neon.yml` |
 | Dark Pastel | `themes/Dark Pastel.yml` |
 | Elio | `themes/Elio.yml` |
-| Grass | `themes/Grass.yml` |
 | Horizon | `themes/Horizon.yml` |
 | IBM 5153 CGA | `themes/IBM 5153 CGA.yml` |
 | Morada | `themes/Morada.yml` |

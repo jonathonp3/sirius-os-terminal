@@ -81,6 +81,12 @@ appstreamcli refresh-cache --force 2>/dev/null || :
 %doc README.md
 
 %changelog
+* Tue Dec 29 2026 Jonathon P <jonathon@sirius-os> - 0.2.1-1
+- Add the GNOME-style terminal context menu, Search (Ctrl+Shift+F), Select None,
+  and Reset and Clear actions.
+- Save and restore all tabs, their working directories, and the selected tab.
+- Remove the Grass theme.
+
 * Mon Dec 28 2026 Jonathon P <jonathon@sirius-os> - 0.2.0-1
 - Add selectable terminal color themes, applied live to all open terminals.
 - Accept a command after -- and advertise it for xdg-terminal-exec.
