@@ -17,6 +17,7 @@ names.
 Capella provides:
 
 - A native GTK4/libadwaita window
+- Automatic Sweet and Space-dark libadwaita overlays for the window chrome; the terminal palette remains independent
 - GNOME-style tabs with independent real shell sessions
 - Restores all open tabs, their working directories, and the selected tab on launch
 - A shell selected from `$SHELL`, opened in `$HOME`
@@ -194,9 +195,8 @@ are not covered by these headless unit tests.
 
 ## Project status
 
-Version **0.2.1** adds a GNOME-style terminal context menu and search, restores
-every open tab and its working directory on launch, and removes the Grass
-theme. GitHub Actions runs the test workflow and builds/submits the source RPM
+Version **0.2.2** adds automatic Sweet and Space-dark window-chrome overlays.
+GitHub Actions runs the test workflow and builds/submits the source RPM
 through the COPR workflow.
 
 App ID: `org.siriusos.Capella`  

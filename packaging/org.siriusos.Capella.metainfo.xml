@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-terminal</url>
   <releases>
+    <release version="0.2.2" date="2026-12-30">
+      <description><p>Apply bundled Sweet and Space-dark libadwaita color overlays to the window chrome automatically and update them when GNOME’s theme or light/dark scheme changes.</p></description>
+    </release>
     <release version="0.2.1" date="2026-12-29">
       <description><p>Add a GNOME-style terminal context menu and Search bar with Copy, Paste, Select All, Select None, Search, Reset, and Reset and Clear actions, restore all open tabs and their working directories on launch, and remove the Grass theme.</p></description>
     </release>
