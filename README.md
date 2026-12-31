@@ -73,6 +73,23 @@ open tab and persists the choice. The palette data is embedded in
 palettes, including the RXVT derivation, are recorded in
 [docs/theme-sources.md](docs/theme-sources.md).
 
+## Window theme integration
+
+Capella follows GNOME's GTK theme and light/dark color scheme and includes
+bundled libadwaita overlays for the Sweet family and Space-dark. Automatic
+matching applies to window chrome; the terminal palette remains controlled by
+**Preferences → Terminal color themes**. Selecting a supported theme with the
+Quick Theme Switcher extension—or changing `gtk-theme` or `color-scheme`
+another way—updates the open window without a restart. There is no per-app
+switch to enable.
+
+Themes without a bundled overlay use their own libadwaita CSS when present,
+otherwise libadwaita's default colors. Per-user overrides live at
+`~/.local/share/themes/<gtk-theme>/libadwaita/{light,dark}.css`.
+
+See [App theme integration](https://github.com/jonathonp3/sirius-os-themes/blob/main/docs/app-theme-integration.md)
+for the switch flow, bundled variants, and resolution order.
+
 ## Command line
 
 With no arguments, Capella opens `$SHELL` in the first tab. To run a specific
