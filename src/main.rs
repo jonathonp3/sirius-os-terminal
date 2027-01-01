@@ -1,3 +1,4 @@
+mod agent;
 mod cli;
 mod settings;
 mod themes;
@@ -183,6 +184,8 @@ struct App {
     settings: RefCell<Settings>,
     preferences_window: RefCell<Option<adw::Window>>,
     terminal_pids: RefCell<HashMap<usize, i32>>,
+    agent_tabs: RefCell<Vec<agent::AgentTab>>,
+    last_agent_tab_id: Cell<u64>,
     save_tabs: bool,
 }
 
@@ -204,6 +207,7 @@ fn main() -> gtk::glib::ExitCode {
             println!("{}", cli::USAGE);
             return gtk::glib::ExitCode::SUCCESS;
         }
+        cli::Action::Mcp => return agent::run_mcp(),
         cli::Action::Launch(launch) => {
             let command = match launch {
                 cli::Launch::Shell => None,
@@ -227,6 +231,7 @@ fn main() -> gtk::glib::ExitCode {
         .flags(flags)
         .build();
     application.connect_activate(activate);
+    application.connect_shutdown(|_| agent::shutdown());
     let program = std::env::args_os()
         .next()
         .unwrap_or_else(|| "capella".into());
@@ -241,7 +246,15 @@ fn activate(application: &adw::Application) {
 
     install_system_theme_matching();
     let app = App::new(application);
-    CURRENT_APP.with(|slot| *slot.borrow_mut() = Some(app));
+    CURRENT_APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
+    if let Err(error) = agent::start() {
+        eprintln!("capella: agent socket unavailable: {error}");
+    }
+    app.window.connect_is_active_notify(move |window| {
+        if window.is_active() {
+            agent::mark_active();
+        }
+    });
 }
 
 fn add_window_action(
@@ -367,6 +380,8 @@ impl App {
             settings: RefCell::new(Settings::load()),
             preferences_window: RefCell::new(None),
             terminal_pids: RefCell::new(HashMap::new()),
+            agent_tabs: RefCell::new(Vec::new()),
+            last_agent_tab_id: Cell::new(0),
             save_tabs,
         });
 
@@ -579,9 +594,15 @@ impl App {
         let weak = Rc::downgrade(self);
         self.tab_view.connect_close_page(move |view, page| {
             let last = view.n_pages() <= 1;
+            let app = weak.upgrade();
+            if let Some(app) = app.as_ref() {
+                app.agent_tabs
+                    .borrow_mut()
+                    .retain(|tab| tab.page.as_ptr() != page.as_ptr());
+            }
             view.close_page_finish(page, true);
             if last {
-                if let Some(app) = weak.upgrade() {
+                if let Some(app) = app {
                     app.window.close();
                 }
             }
@@ -650,7 +671,11 @@ impl App {
         });
     }
 
-    fn new_tab(self: &Rc<Self>, command: Option<&cli::Command>, working_directory: Option<&str>) {
+    fn new_tab(
+        self: &Rc<Self>,
+        command: Option<&cli::Command>,
+        working_directory: Option<&str>,
+    ) -> u64 {
         let terminal = vte::Terminal::new();
         terminal.set_hexpand(true);
         terminal.set_vexpand(true);
@@ -685,6 +710,14 @@ impl App {
         page.set_icon(Some(&gio::ThemedIcon::new("utilities-terminal-symbolic")));
         self.tab_view.set_selected_page(&page);
         terminal.grab_focus();
+
+        let id = agent::next_tab_id(self.last_agent_tab_id.get());
+        self.last_agent_tab_id.set(id);
+        self.agent_tabs.borrow_mut().push(agent::AgentTab {
+            id,
+            terminal: terminal.clone(),
+            page: page.clone(),
+        });
 
         let page_title = page.downgrade();
         terminal.connect_window_title_changed(move |terminal| {
@@ -757,6 +790,7 @@ impl App {
                 }
             },
         );
+        id
     }
 
     fn current_terminal(&self) -> Option<vte::Terminal> {

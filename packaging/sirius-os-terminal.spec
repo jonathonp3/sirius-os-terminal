@@ -81,6 +81,13 @@ appstreamcli refresh-cache --force 2>/dev/null || :
 %doc README.md
 
 %changelog
+* Fri Jan 02 2027 Jonathon P <jonathon@sirius-os> - 0.2.4-1
+- Add live agent support with per-window control sockets and an MCP stdio
+  server for listing terminals, reading scrollback/selections, inspecting
+  working directories, focusing tabs, creating shell tabs, and sending input.
+- Resolve multiple command and normal instances through the active-window
+  registry.
+
 * Thu Jan 01 2027 Jonathon P <jonathon@sirius-os> - 0.2.3-1
 - Restore keyboard focus to the terminal after copy/paste and context-menu
   actions, so Enter executes the pasted command instead of activating New Tab.

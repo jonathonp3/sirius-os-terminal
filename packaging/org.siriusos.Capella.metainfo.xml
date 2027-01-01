@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-terminal</url>
   <releases>
+    <release version="0.2.4" date="2027-01-02">
+      <description><p>Add live agent support through per-window control sockets and an MCP stdio server. Agents can list terminals, inspect working directories, read bounded scrollback and selections, focus tabs, open new shell tabs, and feed literal terminal input, with multi-instance active-window resolution.</p></description>
+    </release>
     <release version="0.2.3" date="2027-01-01">
       <description><p>Restore keyboard focus to the active terminal after copy/paste and context-menu actions, so pressing Enter executes the command instead of activating the New Tab button.</p></description>
     </release>

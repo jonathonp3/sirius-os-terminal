@@ -29,11 +29,13 @@ pub enum Launch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Launch(Launch),
+    /// Run the stdio MCP bridge instead of opening a window.
+    Mcp,
     Version,
     Help,
 }
 
-pub const USAGE: &str = "Usage: capella [--version] [--help] [-- COMMAND [ARG...]]\n\nWithout a command, Capella starts $SHELL in the first tab.";
+pub const USAGE: &str = "Usage: capella [--version] [--help] [--mcp] [-- COMMAND [ARG...]]\n\nWithout a command, Capella starts $SHELL in the first tab.\n--mcp runs the stdio MCP bridge instead of opening a window.";
 
 /// Parse arguments after the executable name.
 ///
@@ -52,6 +54,7 @@ where
     match argument.as_str() {
         "--version" => Ok(Action::Version),
         "--help" | "-h" => Ok(Action::Help),
+        "--mcp" => Ok(Action::Mcp),
         "--" | "-e" => command_action(args.collect()),
         _ if argument.starts_with('-') && argument != "-" => {
             Err(format!("unknown option '{argument}'"))
@@ -124,10 +127,16 @@ mod tests {
         assert_eq!(parse(["--version"]).unwrap(), Action::Version);
         assert_eq!(parse(["--help"]).unwrap(), Action::Help);
         assert_eq!(parse(["-h"]).unwrap(), Action::Help);
+        assert_eq!(parse(["--mcp"]).unwrap(), Action::Mcp);
         assert_eq!(
             parse(["--version", "--", "htop"]).unwrap(),
             Action::Version,
             "Capella options are only parsed before the command"
+        );
+        assert_eq!(
+            parse(["--", "--mcp"]).unwrap(),
+            command("--mcp", &[]),
+            "an option after -- belongs to the command"
         );
     }
 

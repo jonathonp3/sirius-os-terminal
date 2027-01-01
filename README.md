@@ -30,6 +30,9 @@ Capella provides:
 - 13 selectable terminal color themes plus `System` (the default)
 - A native About window
 - Command execution after `--` for `xdg-terminal-exec` integration
+- Live agent support through an MCP stdio server (`capella --mcp`) and a
+  per-instance local Unix socket; agents can list, read, focus, and create
+  terminal tabs and feed terminal input
 - COPR RPM packaging with vendored Cargo dependencies
 
 ## Keyboard shortcuts
@@ -104,7 +107,8 @@ capella -- bash -lc 'echo hello; exec "$SHELL"'
 Everything after `--` is passed to VTE as the command and its arguments,
 unchanged. `-e` is accepted as a legacy alias for `--`. A bare command
 (`capella htop`) also works. `capella --version` prints the version and
-`capella --help` prints usage. Unknown options before the command are rejected
+`capella --help` prints usage. `capella --mcp` runs the stdio MCP bridge
+instead of opening a window. Unknown options before the command are rejected
 with exit status 2 and a usage message.
 
 The desktop entry declares `X-TerminalArgExec=--` (and the legacy
@@ -114,10 +118,96 @@ window when it was the last tab. Command invocations use a separate application
 instance, so a command still runs when another Capella window is already open;
 it opens in the first tab of a new window.
 
+## Agent support
+
+Capella can expose its live terminal windows to agents over a per-instance local
+Unix socket and through a stdio MCP server:
+
+```bash
+capella --mcp
+```
+
+The MCP process lists tools even when Capella is closed, but tool calls need at
+least one running Capella window. The bridge never launches Capella. Agents can
+list terminals, read scrollback and selections, inspect working directories,
+focus tabs, open a new shell tab, and feed literal terminal input. `send_input`
+is the write primitive: with `submit` true, or when the text itself contains
+newlines, it can execute commands, so agents should use it deliberately. The
+first release does not expose a close-terminal tool, reset, preference changes,
+or arbitrary process management. Normal terminal input can still type Ctrl-C,
+Ctrl-D, or `exit`, which may end a foreground program or shell.
+
+### Windows and sockets
+
+Normal launches are single-instance, preserving Capella's existing behavior: a
+second normal launch activates the existing window instead of starting another
+process. Command invocations (`capella -- COMMAND`) are deliberately
+non-unique so a command still runs while another window is open, and each such
+invocation is its own process and window. Several Capella windows can therefore
+be active at once.
+
+Each process listens on:
+
+```text
+$XDG_RUNTIME_DIR/sirius-capella-<pid>.sock
+```
+
+created with mode `0600`. On startup and whenever a window becomes active,
+Capella records its pid in `$XDG_RUNTIME_DIR/sirius-capella.active`. On shutdown
+it removes its socket and removes the active file only if the file still names
+its own pid.
+
+The MCP bridge chooses a socket in this order:
+
+1. `SIRIUS_AGENT_SOCKET`, if set. Use the same value for the Capella instance
+   and MCP process to target one specific window.
+2. The pid in `sirius-capella.active`, resolved to that instance's socket.
+3. Otherwise the single `sirius-capella-*.sock` in the runtime directory.
+4. Otherwise it reports that no window is running, or that multiple windows are
+   running and the target is ambiguous.
+
+Focus the target window so it updates the active file, or set
+`SIRIUS_AGENT_SOCKET`. The bridge retries socket resolution and connection for
+about two seconds so a freshly started window has time to accept calls. Unix
+socket paths have a limit of roughly 108 bytes; a normal `/run/user/<uid>`
+runtime directory is well within it, but if `XDG_RUNTIME_DIR` is unusually long
+use a short `SIRIUS_AGENT_SOCKET` path for both the app and the bridge. The
+bridge uses the classic MCP handshake and answers the newer `server/discover`
+probe with JSON-RPC error `-32601`, so hosts such as DeepSeek Harness fall back
+cleanly. Unknown tool names return `-32602`.
+
+The MCP server name is `capella`; tools therefore appear as
+`mcp__capella__<tool>` in hosts that use that convention. Configure it as a
+stdio MCP server using the Capella executable and the `--mcp` argument. For an
+AppImage installation, the same command is:
+
+```bash
+/path/to/Capella-<version>.AppImage --mcp
+```
+
+### Tools
+
+| Tool | Purpose |
+| --- | --- |
+| `list_terminals` | List tabs with stable ids, current index, title, working directory, active state, and tab count. |
+| `get_cwd` | Return a terminal's working directory, defaulting to the active tab. |
+| `read_terminal` | Read VTE scrollback (the last 200 lines by default, or a 1-based line range), with a 64 KiB output cap. |
+| `get_selection` | Return the selected text in a terminal without changing the selection. |
+| `send_input` | Feed literal text to a terminal; an optional `submit` flag sends Enter. |
+| `activate_terminal` | Focus a tab and raise its Capella window. |
+| `new_terminal` | Open a new shell tab, optionally in an existing directory. |
+
+Tab ids are assigned when a tab is created and stay stable for the lifetime of
+the Capella process; closing other tabs never renumbers them. Tool results are
+MCP text content containing JSON, and failures set `isError` to `true` with a
+readable message. See [docs/AGENT.md](docs/AGENT.md) for line-range and
+truncation semantics, the input contract, multi-window selection, and the
+direct socket protocol.
+
 ## Requirements
 
 - GTK4 4.14 or newer with libadwaita 1.4 or newer
-- VTE 0.65 or newer (`libvte-2.91-gtk4`)
+- VTE 0.76 or newer (`libvte-2.91-gtk4`)
 
 The RPM carries the runtime library dependency; Fedora and Sirius OS provide
 the GTK4, libadwaita, and VTE stacks.
@@ -207,13 +297,15 @@ cargo test --locked
 The test suite covers settings defaults, invalid config handling, font-size
 clamping, settings round-trips, tab-session round-trips, theme-name coverage,
 embedded palette parsing, known palette values, theme fallback behavior, and
-command-line parsing.
+command-line parsing. Agent tests cover tab-id allocation and resolution,
+terminal input payloads, scrollback line windows and UTF-8 clipping, MCP
+initialize/probe/tools-list behavior, and socket and active-pid resolution.
 Terminal, tab, menu, and Preferences behavior require a graphical session and
 are not covered by these headless unit tests.
 
 ## Project status
 
-Version **0.2.3** restores keyboard focus to the terminal after copy/paste and context-menu actions.
+Version **0.2.4** adds live agent support with per-window sockets and an MCP stdio server.
 GitHub Actions runs the test workflow and builds/submits the source RPM
 through the COPR workflow.
 
