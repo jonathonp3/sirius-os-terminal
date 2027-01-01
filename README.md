@@ -22,6 +22,7 @@ Capella provides:
 - Restores all open tabs, their working directories, and the selected tab on launch
 - A shell selected from `$SHELL`, opened in `$HOME`
 - New Tab and Close Tab actions with tab-bar close controls
+- Copy/paste and terminal context-menu actions restore keyboard focus to the VTE terminal
 - Copy, Paste, Select All, Select None, Search, Reset, and Reset and Clear actions
 - A native main menu and right-click context menu with keyboard shortcuts
 - A search bar backed by VTE search (`Ctrl+Shift+F`)
@@ -212,7 +213,7 @@ are not covered by these headless unit tests.
 
 ## Project status
 
-Version **0.2.2** adds automatic Sweet and Space-dark window-chrome overlays.
+Version **0.2.3** restores keyboard focus to the terminal after copy/paste and context-menu actions.
 GitHub Actions runs the test workflow and builds/submits the source RPM
 through the COPR workflow.
 

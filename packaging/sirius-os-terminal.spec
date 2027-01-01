@@ -81,6 +81,10 @@ appstreamcli refresh-cache --force 2>/dev/null || :
 %doc README.md
 
 %changelog
+* Thu Jan 01 2027 Jonathon P <jonathon@sirius-os> - 0.2.3-1
+- Restore keyboard focus to the terminal after copy/paste and context-menu
+  actions, so Enter executes the pasted command instead of activating New Tab.
+
 * Tue Dec 29 2026 Jonathon P <jonathon@sirius-os> - 0.2.1-1
 - Add the GNOME-style terminal context menu, Search (Ctrl+Shift+F), Select None,
   and Reset and Clear actions.

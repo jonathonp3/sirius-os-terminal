@@ -47,7 +47,9 @@ const BUNDLED_THEMES: &[BundledTheme] = &[
     },
     BundledTheme {
         name: "Sweet-Ambar-Blue",
-        light: Some(include_str!("../themes/libadwaita/Sweet-Ambar-Blue/light.css")),
+        light: Some(include_str!(
+            "../themes/libadwaita/Sweet-Ambar-Blue/light.css"
+        )),
         dark: include_str!("../themes/libadwaita/Sweet-Ambar-Blue/dark.css"),
     },
     BundledTheme {
@@ -86,10 +88,7 @@ fn theme_overlay_dirs() -> Vec<PathBuf> {
 }
 
 fn safe_theme_name(theme_name: &str) -> bool {
-    !theme_name.is_empty()
-        && theme_name != "."
-        && theme_name != ".."
-        && !theme_name.contains('/')
+    !theme_name.is_empty() && theme_name != "." && theme_name != ".." && !theme_name.contains('/')
 }
 
 fn find_theme_directory_overlay_in(
@@ -128,9 +127,7 @@ fn bundled_theme(theme_name: &str, dark: bool) -> Option<&'static str> {
 }
 
 fn system_theme_overlay(theme_name: &str, dark: bool) -> Option<String> {
-    if let Some(path) =
-        find_theme_directory_overlay_in(&theme_overlay_dirs(), theme_name, dark)
-    {
+    if let Some(path) = find_theme_directory_overlay_in(&theme_overlay_dirs(), theme_name, dark) {
         if let Ok(css) = std::fs::read_to_string(path) {
             return Some(css);
         }
@@ -141,7 +138,9 @@ fn system_theme_overlay(theme_name: &str, dark: bool) -> Option<String> {
 fn update_system_theme_overlay(settings: &gio::Settings) {
     let theme_name = settings.string("gtk-theme");
     let css = system_theme_overlay(&theme_name, adw::StyleManager::default().is_dark());
-    let Some(display) = gtk::gdk::Display::default() else { return };
+    let Some(display) = gtk::gdk::Display::default() else {
+        return;
+    };
     THEME_OVERLAY_PROVIDER.with(|slot| {
         if let Some(previous) = slot.borrow_mut().take() {
             gtk::style_context_remove_provider_for_display(&display, &previous);
@@ -418,6 +417,7 @@ impl App {
             }
         }
         app.window.present();
+        app.focus_current_terminal();
         app
     }
 
@@ -459,6 +459,7 @@ impl App {
                     if let Some(terminal) = app.current_terminal() {
                         terminal.copy_clipboard_format(vte::Format::Text);
                     }
+                    app.restore_terminal_focus();
                 }
             },
         );
@@ -474,6 +475,7 @@ impl App {
                     if let Some(terminal) = app.current_terminal() {
                         terminal.paste_clipboard();
                     }
+                    app.restore_terminal_focus();
                 }
             },
         );
@@ -639,6 +641,13 @@ impl App {
             }
             gtk::glib::Propagation::Proceed
         });
+
+        let weak = Rc::downgrade(self);
+        self.context_menu.connect_closed(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.restore_terminal_focus();
+            }
+        });
     }
 
     fn new_tab(self: &Rc<Self>, command: Option<&cli::Command>, working_directory: Option<&str>) {
@@ -754,6 +763,30 @@ impl App {
         self.tab_view
             .selected_page()
             .and_then(|page| page.child().downcast::<vte::Terminal>().ok())
+    }
+
+    fn focus_current_terminal(&self) {
+        if self.search_bar.is_search_mode() {
+            return;
+        }
+        if let Some(terminal) = self.current_terminal() {
+            terminal.grab_focus();
+        }
+    }
+
+    fn restore_terminal_focus(self: &Rc<Self>) {
+        if !self.window.is_active() {
+            return;
+        }
+        self.focus_current_terminal();
+        let weak = Rc::downgrade(self);
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
+            if let Some(app) = weak.upgrade() {
+                if app.window.is_active() {
+                    app.focus_current_terminal();
+                }
+            }
+        });
     }
 
     fn open_search(&self) {

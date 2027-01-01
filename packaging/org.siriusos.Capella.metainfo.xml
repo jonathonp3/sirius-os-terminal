@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-terminal</url>
   <releases>
+    <release version="0.2.3" date="2027-01-01">
+      <description><p>Restore keyboard focus to the active terminal after copy/paste and context-menu actions, so pressing Enter executes the command instead of activating the New Tab button.</p></description>
+    </release>
     <release version="0.2.2" date="2026-12-30">
       <description><p>Apply bundled Sweet and Space-dark libadwaita color overlays to the window chrome automatically and update them when GNOME’s theme or light/dark scheme changes.</p></description>
     </release>
